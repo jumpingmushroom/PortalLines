@@ -7,12 +7,11 @@ using UnityEngine.UI;
 namespace PortalLines.UI
 {
     /// <summary>
-    /// A "Portal lines" checkbox on the large map, cloned from the game's own "Visible to other
-    /// players" toggle so it matches the map's style, and placed one row above whatever toggles
-    /// already sit in that column (the cartography-table toggle lives there too).
+    /// A "Portal lines" toggle cloned from the cartography row on the large map.
     /// </summary>
     internal sealed class MapToggle
     {
+        private GameObject _row;
         private Toggle _toggle;
         private bool _syncing;
 
@@ -20,12 +19,16 @@ namespace PortalLines.UI
 
         public void Create(Minimap map)
         {
-            if (_toggle != null || map == null || map.m_publicPosition == null || map.m_largeRoot == null)
+            if (_toggle != null || map == null || map.m_sharedMapHint == null || map.m_largeRoot == null)
                 return;
 
-            Toggle template = map.m_publicPosition;
+            GameObject panel = map.m_sharedMapHint;
+            Toggle template = panel.GetComponentInChildren<Toggle>(true);
+            if (template == null)
+                return;
+
             var templateRt = template.transform as RectTransform;
-            RectTransform parent = template.transform.parent as RectTransform;
+            RectTransform parent = panel.transform.parent as RectTransform;
             if (templateRt == null || parent == null)
                 return;
 
@@ -54,32 +57,33 @@ namespace PortalLines.UI
             }
             float spacing = ys.Count >= 2 ? (top - bottom) / (ys.Count - 1) : templateRt.rect.height + 6f;
 
-            GameObject go = Object.Instantiate(template.gameObject, parent);
-            go.name = "PortalLinesToggle";
-            var rt = go.transform as RectTransform;
-            rt.anchoredPosition = templateRt.anchoredPosition + new Vector2(0f, (top - templateY) + spacing);
+            _row = Object.Instantiate(panel, parent);
+            _row.name = "PortalLinesToggle";
+            var rt = _row.transform as RectTransform;
+            rt.anchoredPosition += new Vector2(0f, (top - templateY) + spacing);
 
             // The template's label re-localizes itself on language change; ours must not.
-            foreach (Component c in go.GetComponentsInChildren<Component>(true))
-                if (c != null && c.GetType().Name == "Localize")
+            foreach (Component c in _row.GetComponentsInChildren<Component>(true))
+                if (c != null && (c.GetType().Name == "Localize" || c is UITooltip))
                     Object.Destroy(c);
 
-            TMP_Text label = go.GetComponentInChildren<TMP_Text>(true);
+            TMP_Text label = _row.GetComponentInChildren<TMP_Text>(true);
             if (label != null)
                 label.text = "Portal lines";
 
-            _toggle = go.GetComponent<Toggle>();
+            _toggle = _row.GetComponentInChildren<Toggle>(true);
             _toggle.onValueChanged = new Toggle.ToggleEvent(); // drops the prefab's persistent call
             _toggle.SetIsOnWithoutNotify(PluginConfig.LinesEnabled.Value);
             _toggle.onValueChanged.AddListener(OnToggled);
+            _row.SetActive(true);
 
             PortalLinesPlugin.Log.LogInfo(sb.Append("-> placed at ").Append(rt.anchoredPosition.ToString("0")).ToString());
         }
 
         public void SetVisible(bool visible)
         {
-            if (_toggle != null && _toggle.gameObject.activeSelf != visible)
-                _toggle.gameObject.SetActive(visible);
+            if (_row != null && _row.activeSelf != visible)
+                _row.SetActive(visible);
         }
 
         /// <summary>Config changed elsewhere (hotkey, ConfigurationManager): mirror it.</summary>
@@ -94,8 +98,9 @@ namespace PortalLines.UI
 
         public void Destroy()
         {
-            if (_toggle != null)
-                Object.Destroy(_toggle.gameObject);
+            if (_row != null)
+                Object.Destroy(_row);
+            _row = null;
             _toggle = null;
         }
 
