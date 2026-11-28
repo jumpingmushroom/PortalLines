@@ -7,12 +7,11 @@ using UnityEngine.UI;
 namespace PortalLines.UI
 {
     /// <summary>
-    /// A "Portal lines" checkbox on the large map, cloned from the game's own "Visible to other
-    /// players" toggle so it matches the map's style, and placed one row above whatever toggles
-    /// already sit in that column (the cartography-table toggle lives there too).
+    /// A "Portal lines" toggle styled like the cartography control, one row above the map toggles.
     /// </summary>
     internal sealed class MapToggle
     {
+        private GameObject _row;
         private Toggle _toggle;
         private bool _syncing;
 
@@ -54,32 +53,84 @@ namespace PortalLines.UI
             }
             float spacing = ys.Count >= 2 ? (top - bottom) / (ys.Count - 1) : templateRt.rect.height + 6f;
 
-            GameObject go = Object.Instantiate(template.gameObject, parent);
-            go.name = "PortalLinesToggle";
-            var rt = go.transform as RectTransform;
-            rt.anchoredPosition = templateRt.anchoredPosition + new Vector2(0f, (top - templateY) + spacing);
+            Toggle style = FindCartographyToggle(map) ?? template;
+            GameObject rowTemplate = FindRow(map, style);
+            _row = Object.Instantiate(rowTemplate, parent);
+            _row.name = "PortalLinesToggle";
+            _row.SetActive(false);
+            _toggle = _row.GetComponentInChildren<Toggle>(true);
+            _toggle.group = null;
+            _toggle.onValueChanged = new Toggle.ToggleEvent();
+            _toggle.interactable = true;
+            _toggle.gameObject.SetActive(true);
 
-            // The template's label re-localizes itself on language change; ours must not.
-            foreach (Component c in go.GetComponentsInChildren<Component>(true))
-                if (c != null && c.GetType().Name == "Localize")
-                    Object.Destroy(c);
+            // Align the indicator even when the background and label live on a wrapper.
+            var rt = (RectTransform)_row.transform;
+            Vector3 button = parent.InverseTransformPoint(_toggle.transform.position);
+            rt.anchoredPosition += new Vector2(templateX - button.x, top + spacing - button.y);
 
-            TMP_Text label = go.GetComponentInChildren<TMP_Text>(true);
+            foreach (Behaviour behaviour in _row.GetComponentsInChildren<Behaviour>(true))
+            {
+                if (behaviour == null)
+                    continue;
+                string type = behaviour.GetType().Name;
+                if (type == "Localize" || type == "UITooltip")
+                {
+                    behaviour.enabled = false;
+                    Object.Destroy(behaviour);
+                }
+            }
+
+            TMP_Text label = _row.GetComponentInChildren<TMP_Text>(true);
             if (label != null)
                 label.text = "Portal lines";
 
-            _toggle = go.GetComponent<Toggle>();
-            _toggle.onValueChanged = new Toggle.ToggleEvent(); // drops the prefab's persistent call
             _toggle.SetIsOnWithoutNotify(PluginConfig.LinesEnabled.Value);
             _toggle.onValueChanged.AddListener(OnToggled);
+            _row.SetActive(true);
 
             PortalLinesPlugin.Log.LogInfo(sb.Append("-> placed at ").Append(rt.anchoredPosition.ToString("0")).ToString());
         }
 
+        private static Toggle FindCartographyToggle(Minimap map)
+        {
+            foreach (Toggle control in map.m_largeRoot.GetComponentsInChildren<Toggle>(true))
+            {
+                var changed = control.onValueChanged;
+                for (int i = 0; i < changed.GetPersistentEventCount(); i++)
+                    if (changed.GetPersistentTarget(i) == map &&
+                        changed.GetPersistentMethodName(i) == "OnToggleSharedMapData")
+                        return control;
+            }
+
+            var hint = map.m_sharedMapHint;
+            return hint == null ? null : hint.GetComponentInChildren<Toggle>(true)
+                ?? hint.GetComponentInParent<Toggle>(true);
+        }
+
+        private static GameObject FindRow(Minimap map, Toggle control)
+        {
+            // The backing image can be a sibling of the Toggle. Stop before any shared container.
+            var hint = map.m_sharedMapHint;
+            if (hint != null && control.transform.IsChildOf(hint.transform) &&
+                hint.GetComponentsInChildren<Toggle>(true).Length == 1)
+                return hint;
+
+            for (Transform p = control.transform.parent; p != null && p != map.m_largeRoot.transform; p = p.parent)
+            {
+                if (p.GetComponentsInChildren<Toggle>(true).Length != 1)
+                    break;
+                foreach (Image image in p.GetComponentsInChildren<Image>(true))
+                    if (!image.transform.IsChildOf(control.transform))
+                        return p.gameObject;
+            }
+            return control.gameObject;
+        }
+
         public void SetVisible(bool visible)
         {
-            if (_toggle != null && _toggle.gameObject.activeSelf != visible)
-                _toggle.gameObject.SetActive(visible);
+            if (_row != null && _row.activeSelf != visible)
+                _row.SetActive(visible);
         }
 
         /// <summary>Config changed elsewhere (hotkey, ConfigurationManager): mirror it.</summary>
@@ -94,8 +145,9 @@ namespace PortalLines.UI
 
         public void Destroy()
         {
-            if (_toggle != null)
-                Object.Destroy(_toggle.gameObject);
+            if (_row != null)
+                Object.Destroy(_row);
+            _row = null;
             _toggle = null;
         }
 
