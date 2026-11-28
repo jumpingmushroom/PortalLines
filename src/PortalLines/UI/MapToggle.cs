@@ -19,12 +19,16 @@ namespace PortalLines.UI
 
         public void Create(Minimap map)
         {
-            if (_toggle != null || map == null || map.m_publicPosition == null || map.m_largeRoot == null)
+            if (_toggle != null || map == null || map.m_largeRoot == null)
                 return;
 
-            Toggle template = map.m_publicPosition;
+            Toggle template = FindCartographyToggle(map);
+            if (template == null)
+                return;
+
+            GameObject rowTemplate = FindRow(map, template);
             var templateRt = template.transform as RectTransform;
-            RectTransform parent = template.transform.parent as RectTransform;
+            RectTransform parent = rowTemplate.transform.parent as RectTransform;
             if (templateRt == null || parent == null)
                 return;
 
@@ -53,8 +57,6 @@ namespace PortalLines.UI
             }
             float spacing = ys.Count >= 2 ? (top - bottom) / (ys.Count - 1) : templateRt.rect.height + 6f;
 
-            Toggle style = FindCartographyToggle(map) ?? template;
-            GameObject rowTemplate = FindRow(map, style);
             _row = Object.Instantiate(rowTemplate, parent);
             _row.name = "PortalLinesToggle";
             _row.SetActive(false);
